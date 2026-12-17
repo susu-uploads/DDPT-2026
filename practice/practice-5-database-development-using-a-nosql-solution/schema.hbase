@@ -1,0 +1,19 @@
+# Retail: одна строка на транзакцию. Ключ — Transaction_ID (10 цифр).
+# Семейство tx, одна версия ячейки. Ключ и значения записаны в UTF-8.
+# tx:Date              — дата и время (YYYY-MM-DD HH:MM:SS)
+# tx:Customer_Name     — имя покупателя
+# tx:Product           — список товаров из CSV с сохранением повторов
+# tx:Total_Items       — общее количество единиц в чеке
+# tx:Total_Cost        — сумма чека, в Spark приводится к DECIMAL(12,2)
+# tx:Payment_Method    — способ оплаты
+# tx:City              — город
+# tx:Store_Type        — тип магазина
+# tx:Discount_Applied  — применена ли скидка
+# tx:Customer_Category — категория покупателя
+# tx:Season            — сезон
+# tx:Promotion         — акция
+# Границы четырёх регионов по 250 000 исходных ключей.
+unless exists 'Retail'
+  create 'Retail', {NAME => 'tx', VERSIONS => 1}, {SPLITS => ['1000250000', '1000500000', '1000750000']}
+end
+list 'Retail'

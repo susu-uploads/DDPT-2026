@@ -1,0 +1,19 @@
+create 'Writers', 'author', 'books', 'children'
+put 'Writers', '1', 'author:name', 'Pushkin A.S.'
+put 'Writers', '1', 'author:age', '221'
+put 'Writers', '1', 'books:book', 'Fairy tales'
+put 'Writers', '2', 'author:name', 'Edgar Poe'
+put 'Writers', '2', 'books:book', 'The Raven'
+put 'Writers', '3', 'author:name', 'Nekrasov N.A.'
+put 'Writers', '3', 'books:book', 'Poetry'
+put 'Writers', '3', 'children:num', '0'
+
+scan 'Writers'
+get 'Writers', '1'
+get 'Writers', '1', {COLUMN => 'books:book'}
+scan 'Writers', { FILTER => "SingleColumnValueFilter('author','name',=,'binary:Pushkin A.S.',true,true)" }
+scan 'Writers', { FILTER => "SingleColumnValueFilter('author','age',>=,'binary:050',true,true)" }
+
+disable 'Writers'
+drop 'Writers'
+exists 'Writers'
