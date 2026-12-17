@@ -1,0 +1,3 @@
+Hadoop, HADOOP! hadoop?
+HDFS и MapReduce. hdfs, mapreduce!
+Данные, ДАННЫЕ... и Hadoop.
