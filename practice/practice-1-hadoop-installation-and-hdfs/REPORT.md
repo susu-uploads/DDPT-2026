@@ -29,29 +29,54 @@
 
 ### Перед защитой
 
-На Mac открыть VirtualBox и запустить `DDPT-2026`. В Ubuntu открыть терминал сочетанием `Ctrl+Alt+T`. Перейти в папку первой работы и до конца показа выполнять команды в этом же терминале.
+**Быстрый старт.** В Firefox внутри Ubuntu открыть `file:///home/mikhail/Developer/practice-1/REPORT.html`. На этой странице есть ссылки на все пять работ.
+
+Адреса вставлять через `Ctrl+L`. Команды раскрываются под снимками. Для проверки служб открыть терминал через `Ctrl+Alt+T`.
 
 ```bash
-cd ~/Developer/practice-1 && pwd
-ls -lh
+cd ~/Developer/practice-1
 jps
 ```
 
-Проверить, что `pwd` вывел `/home/mikhail/Developer/practice-1`, а в списке файлов есть `data.txt`, `Retail.zip` и `Retail_Transactions_Dataset.csv`.
+Для задания нужны пять процессов из шага 1. Если они уже есть, переходить к показу.
 
-Если все пять служб из шага 1 уже есть, сразу перейти к показу. Если после перезагрузки виден только `Jps`, запустить службы и повторить проверку.
+<details>
+<summary>Если службы выключены</summary>
+
+Запускать только отсутствующие группы. Сначала HDFS, затем YARN.
 
 ```bash
 start-dfs.sh
 start-yarn.sh
+hdfs dfsadmin -safemode wait
 jps
 ```
 
-**Не запускать `hdfs namenode -format` повторно.** HDFS уже настроена, повторное форматирование приведёт к потере доступа к загруженным файлам.
+**Не форматировать NameNode повторно.** Это лишит доступа к данным в HDFS.
 
-### 1. Показать работающие службы Hadoop
+</details>
+
+### 1. Работающие службы Hadoop
+
+**Что показать.** На одном узле работают и HDFS, и YARN.
+
+**Firefox.** Открыть [HDFS](http://localhost:9870/). В **Overview** прокрутить до **Live Nodes**. Нажать на эту ссылку и показать `DDPT-2026` в **Datanodes**.
+
+![HDFS, строка Live Nodes показывает один доступный узел](web-live.png)
+
+Открыть [YARN](http://localhost:8088/cluster/nodes). Слева выбрать **Nodes**. Показать **Active Nodes = 1**, **Unhealthy Nodes = 0** и **RUNNING**.
+
+![YARN, раздел Nodes, активные узлы и состояние RUNNING](web-yarn.png)
+
+Для просмотра сохранённого вывода открыть `file:///home/mikhail/Developer/practice-1/services.txt`.
+
+**Обязательно в терминале.** В выводе `jps` показать `NameNode`, `DataNode`, `SecondaryNameNode`, `ResourceManager` и `NodeManager`. Номера процессов меняются.
+
+<details>
+<summary>Терминал · проверить версии, SSH, HDFS и YARN</summary>
 
 ```bash
+java -version
 hadoop version | head -n 1
 ssh localhost hostname
 jps
@@ -59,26 +84,30 @@ hdfs dfsadmin -report | grep 'Live datanodes'
 yarn node -list
 ```
 
-**Что показать.** Версия `Hadoop 3.2.4`, имя машины `DDPT-2026`, пять процессов в `jps`, строка `Live datanodes (1)` и один узел YARN в состоянии `RUNNING`. Числа перед именами процессов могут меняться.
+Ожидаются Java 8, Hadoop 3.2.4, имя `DDPT-2026`, один DataNode и один узел `RUNNING`. SSH работает по ключу внутри Ubuntu.
 
-Команда `ssh localhost hostname` подключается по ключу к самой Ubuntu, выводит `DDPT-2026` и закрывает соединение. Скрипты Hadoop используют SSH для запуска служб. Подключаться с Mac по SSH для защиты не требуется.
+</details>
 
-**Что сказать.** «Я развернул Hadoop на одной виртуальной машине. HDFS хранит файлы, YARN распределяет ресурсы для выполнения задач. Каждая служба работает в отдельном процессе».
+**Что сказать.** «Все пять служб работают на одной виртуалке. HDFS хранит файлы, YARN распределяет ресурсы».
 
-| Процесс | За что отвечает |
-|---|---|
-| `NameNode` | Хранит дерево каталогов и сведения о блоках файлов. |
-| `DataNode` | Хранит сами блоки на диске и отдаёт их при чтении. |
-| `SecondaryNameNode` | Периодически объединяет снимок метаданных с журналом изменений. Автоматически заменить NameNode он не может. |
-| `ResourceManager` | Распределяет ресурсы кластера между приложениями. |
-| `NodeManager` | Запускает контейнеры с задачами на своём узле и следит за ними. |
+### 2. Сравнить data.txt в Ubuntu и HDFS
 
-Открыть в Firefox **внутри Ubuntu** две страницы из отчёта.
+**Что показать.** Одинаковые три строки в двух копиях. В HDFS файл занимает один блок.
 
-- В YARN на `http://localhost:8088/cluster/nodes` показать `Active Nodes = 1`, `Unhealthy Nodes = 0` и состояние узла `RUNNING`.
-- В HDFS на `http://localhost:9870/explorer.html#/data` показать оба файла. У CSV в столбце `Block Size` видно `64 MB`, в столбце `Replication` — `1`.
+**Firefox.** Открыть `file:///home/mikhail/Developer/practice-1/data.txt`. Во второй вкладке открыть [HDFS](http://localhost:9870/), выбрать **Utilities → Browse the file system → data**.
 
-### 2. Показать локальный файл и его копию в HDFS
+![Меню Utilities и пункт Browse the file system](web-browse.png)
+
+В [каталоге /data](http://localhost:9870/explorer.html#/data) нажать имя **data.txt** (1). CSV (2) понадобится на следующем шаге.
+
+![Файл data.txt и параметры CSV в каталоге data](web-data.png)
+
+Нажать **Head the file (first 32K)**. В **File contents** видны три строки. Раскрыть **Block information**. В списке только **Block 0**, размер 34 байта. Нажать **Close**.
+
+![Просмотр текста и единственного блока data.txt](web-text.png)
+
+<details>
+<summary>Терминал · сравнить файлы и проверить блок</summary>
 
 ```bash
 cat data.txt
@@ -87,88 +116,102 @@ hdfs dfs -cat /data/data.txt
 hdfs fsck /data/data.txt -files -blocks | grep -E 'bytes,|Live_repl|^Status'
 ```
 
-**Что показать.** В обоих случаях выводятся одинаковые три строки.
+Обе команды чтения выводят `Hadoop HDFS`, `Hadoop YARN`, `MapReduce`. В проверке видны `34 bytes`, `1 block(s)` и `HEALTHY`.
 
-```text
-Hadoop HDFS
-Hadoop YARN
-MapReduce
-```
+</details>
 
-В выводе `fsck` найти `34 bytes`, `1 block(s)` и `Live_repl=1`. Итоговый статус — `HEALTHY`. Фильтр `grep` оставляет на экране сведения о файле, блоках и состоянии HDFS.
+**Что сказать.** «Локальный файл скопирован в HDFS. Все 34 байта поместились в один блок».
 
-**Что сказать.** «Первый `cat` читает файл из папки первой работы в Ubuntu. Команда `hdfs dfs -cat` читает копию из HDFS. Файл занимает 34 байта, поэтому он целиком поместился в один блок».
+### 3. ★ Размер блоков CSV, репликация и последние строки
 
-### 3. Показать размер CSV, блоки и репликацию
+**Что показать.** У файла три блока, у каждого одна копия.
 
-Первые две команды читают архив и распакованный CSV из текущей папки Ubuntu. Переменная `csv` хранит путь к копии в HDFS.
+**Firefox.** В [/data](http://localhost:9870/explorer.html#/data) показать **Block Size = 64 MB** и **Replication = 1**. Нажать **Retail_Transactions_Dataset.csv**.
+
+1. В **Block information** переключить **Block 0**, **Block 1**, **Block 2**. Сравнить **Block ID** и **Size**.
+2. Нажать **Tail the file (last 32K)**. Прокрутить **File contents** до конца. Последний чек — `1000999999`.
+
+![Последний блок CSV и просмотр конца файла](web-csv.png)
+
+<details>
+<summary>Терминал · размер, копии, блоки и последние три строки</summary>
 
 ```bash
-unzip -l Retail.zip
-wc -lc Retail_Transactions_Dataset.csv
 csv=/data/Retail_Transactions_Dataset.csv
 hdfs dfs -stat 'Bytes=%b  Block size=%o  Replicas=%r' "$csv"
 hdfs fsck "$csv" -files -blocks | grep -E 'bytes,|Live_repl|^Status'
+hdfs dfs -tail "$csv" | tail -n 3
 ```
 
-**Что показать.** `wc -lc` выводит 1 000 001 строку и 169 434 567 байт. У копии в HDFS тот же размер. Команда `-stat` выводит `Bytes=169434567  Block size=67108864  Replicas=1`. В выводе `fsck` видны три строки с номерами блоков, их длиной `len` и числом доступных копий `Live_repl`.
+Размер файла — `169434567` байт. Первые два блока по `67108864` байта, третий — `35216839`. У каждого `Live_repl=1`.
 
-**Что сказать.** «При загрузке я задал размер блока 64 МиБ, или 67 108 864 байта. Первые два блока заполнены полностью. Остаток в 35 216 839 байт попал в третий блок. У каждого блока одна копия».
+</details>
 
-### 4. Показать, где лежат блоки на диске Ubuntu
+**Что сказать.** «Два блока по 64 МиБ заполнены целиком. Оставшиеся 33,6 МиБ заняли третий блок».
+
+### 4. ★ Найти блоки на диске Ubuntu
+
+**Что показать.** Имена файлов на диске совпадают с **Block ID** из HDFS.
+
+**Firefox.** Вставить `file:///home/mikhail/dfs/data/current/`. Открыть **BP-… → current → finalized → subdir0 → subdir0**. Нажать `Ctrl+F` и найти `blk_1073741843`. Показать три файла с окончаниями `1843`, `1844` и `1845` без `.meta`.
+
+![Три блока исходного CSV в каталоге DataNode](web-disk.png)
+
+<details>
+<summary>Терминал · найти файлы по актуальным идентификаторам</summary>
 
 ```bash
 hdfs getconf -confKey dfs.datanode.data.dir
-find ~/dfs/data -type f -name 'blk_107374184[345]' -printf '%p  %s bytes\n' | sort
+hdfs fsck /data/Retail_Transactions_Dataset.csv -files -blocks |
+  grep -oE 'blk_[0-9]+' | while read -r block; do
+    find ~/dfs/data -type f -name "$block" -printf '%p  %s bytes\n'
+  done
 ```
 
-**Что показать.** Каталог DataNode — `/home/mikhail/dfs/data`. Сопоставить имена файлов и размеры с выводом `fsck` на предыдущем шаге.
+Ожидаются три файла под `/home/mikhail/dfs/data`. Если CSV загрузили заново, взять новые номера и пути из вывода.
 
-| Файл на диске | Размер в байтах |
-|---|---:|
-| `blk_1073741843` | 67 108 864 |
-| `blk_1073741844` | 67 108 864 |
-| `blk_1073741845` | 35 216 839 |
+</details>
 
-**Что сказать.** «В HDFS я вижу один CSV. На диске DataNode он хранится в виде трёх файлов с данными. Рядом лежат файлы `.meta` с контрольными суммами».
+**Что сказать.** «DataNode хранит каждый блок отдельным файлом. Рядом в `.meta` лежат контрольные суммы».
 
-Если CSV загрузили заново, идентификаторы могут измениться. Найти в списке ниже блоки из текущего вывода `fsck`. Например, записи `blk_1073741843_1019` соответствует файл `blk_1073741843`.
+### 5. ★ Посчитать транзакции
 
-```bash
-find ~/dfs/data -type f -name 'blk_*' ! -name '*.meta' -printf '%f  %s bytes\n' | sort
-```
+**Что показать.** С заголовком 1 000 001 строка, без него 1 000 000 покупок.
 
-### 5. Вывести последние строки CSV и посчитать записи
+**Firefox.** В `file:///home/mikhail/Developer/practice-1/` открыть **rows.txt**. В конце файла видны результаты предыдущего подсчёта.
+
+![Заголовок, последние покупки и два счётчика](web-rows.png)
+
+**Терминал.** По заданию нужно показать команду подсчёта. Веб-интерфейс HDFS выводит только фрагмент файла.
 
 ```bash
 csv=/data/Retail_Transactions_Dataset.csv
-hdfs dfs -head "$csv" | head -n 1
-hdfs dfs -tail "$csv" | tail -n 3
 hdfs dfs -cat "$csv" | wc -l
 hdfs dfs -cat "$csv" | tail -n +2 | wc -l
 ```
 
-**Что показать.** Сначала заголовок с полями `Transaction_ID,Date,Customer_Name`, затем три последние покупки. Две последние команды выведут `1000001` и `1000000`.
+**Что сказать.** «`wc -l` считает строки, а `tail -n +2` пропускает заголовок».
 
-**Что сказать.** «Команда `hdfs dfs -cat` читает файл из HDFS и передаёт содержимое в `wc -l`. Получилась 1 000 001 строка вместе с заголовком. Команда `tail -n +2` пропускает первую строку. Остаётся ровно миллион транзакций».
+<details>
+<summary>Если попросят заново создать и загрузить файлы</summary>
 
-### Если попросят повторить создание и загрузку файлов
-
-Выполнить из `~/Developer/practice-1`. Команда `mktemp` создаст в ней папку с уникальным именем. Для повторной загрузки использовать одноимённую папку в HDFS под `/practice-1`. Исходные файлы в `/data` и их блоки останутся на месте.
+**Терминал.** Для загрузки с размером блока 64 МиБ нужен параметр `-D dfs.blocksize`. Использовать отдельную папку, чтобы сохранить общий каталог `/data`.
 
 ```bash
+cd ~/Developer/practice-1
 demo=$(mktemp -d demo-XXXXXXXX)
 target="/practice-1/$demo"
 printf '%s\n' 'Hadoop HDFS' 'Hadoop YARN' 'MapReduce' > "$demo/data.txt"
 hdfs dfs -mkdir -p "$target"
 hdfs dfs -put "$demo/data.txt" "$target/"
-hdfs dfs -cat "$target/data.txt"
 hdfs dfs -D dfs.blocksize=67108864 -put Retail_Transactions_Dataset.csv "$target/"
 hdfs dfs -ls "$target"
 hdfs fsck "$target/Retail_Transactions_Dataset.csv" -files -blocks
 ```
 
-Показать, что `-mkdir` создал каталог в HDFS, `-put` скопировал локальные файлы, а параметр `dfs.blocksize` задал размер блока для этой загрузки CSV.
+После загрузки открыть [папку повторных загрузок](http://localhost:9870/explorer.html#/practice-1) и выбрать новый `demo-…`. Ожидаются оба файла и три блока CSV с новыми номерами.
+
+</details>
 
 ## Контрольные вопросы
 
