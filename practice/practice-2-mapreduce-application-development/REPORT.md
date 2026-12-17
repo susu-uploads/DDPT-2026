@@ -20,140 +20,163 @@
 
 ### Перед защитой
 
-Запустить в VirtualBox машину `DDPT-2026`. В Ubuntu открыть терминал сочетанием `Ctrl+Alt+T`. Все команды ниже выполнять **в одном терминале Ubuntu**.
+**Быстрый старт.** В Firefox внутри Ubuntu открыть `file:///home/mikhail/Developer/practice-2/REPORT.html`. На этой странице есть ссылки на все пять работ.
+
+Открыть [результаты HDFS](http://localhost:9870/explorer.html#/practice-2) и [задания YARN](http://localhost:8088/cluster/apps). В третью вкладку через `Ctrl+L` вставить `file:///home/mikhail/Developer/practice-2/`. Ниже это **папка работы**. Файлы `.txt` показывают сохранённый вывод.
+
+В HDFS открыть **words-…** (1) или **products-…** (2) с датой последнего запуска. Путь указан в строке `Output` файлов **words-result.txt** и **products-result.txt**.
+
+![Каталоги с результатами подсчёта слов и товаров](web-folders.png)
+
+<details>
+<summary>Терминал · подготовка и запуск служб после перезагрузки</summary>
+
+Открыть `Ctrl+Alt+T`. Все команды этой работы выполнять из одной папки.
 
 ```bash
-cd ~/Developer/practice-2 && jps
-```
-
-Должны работать `NameNode`, `DataNode`, `SecondaryNameNode`, `ResourceManager` и `NodeManager`. Если после перезагрузки виден только `Jps`, запустить службы.
-
-```bash
-start-dfs.sh
-start-yarn.sh
+cd ~/Developer/practice-2
 jps
 ```
 
-Проверить узел YARN и файл из первой работы.
+При отсутствии `NameNode`, `DataNode` и `SecondaryNameNode` запустить `start-dfs.sh`. При отсутствии `ResourceManager` и `NodeManager` выполнить `start-yarn.sh`.
 
 ```bash
+hdfs dfsadmin -safemode wait
 yarn node -list
 hdfs dfs -ls /data/Retail_Transactions_Dataset.csv
+hdfs dfs -ls -C /practice-2
 ```
 
-Дождаться одного узла в состоянии `RUNNING`. В Firefox внутри Ubuntu открыть `http://localhost:8088/cluster/nodes` и проверить `Active Nodes = 1` и `Unhealthy Nodes = 0`. Размер CSV — 169 434 567 байт. HDFS уже настроена, повторно форматировать NameNode нельзя.
+Ожидаются один узел `RUNNING` и CSV размером 169 434 567 байт.
 
-### 1. Показать подсчёт слов
+</details>
+
+### 1. Подсчёт слов
+
+**Что показать.** Три строки текста, 12 вхождений, пять разных слов.
+
+**Firefox.** В папке работы открыть **words.txt**. В первой строке видны `Hadoop, HADOOP! hadoop?`, в последней — `Hadoop.`
+
+В [HDFS](http://localhost:9870/explorer.html#/practice-2) выбрать **words-… → result → part-00000 → Head the file (first 32K)**. Внизу показать `4 hadoop`. Остальные четыре слова встретились по два раза.
+
+![Содержимое part-00000 с результатом подсчёта слов](web-words.png)
+
+<details>
+<summary>Терминал · проверить локально и запустить в Hadoop</summary>
 
 ```bash
-cat words.txt
-cat word_mapper.py
+cd ~/Developer/practice-2
+cat words.txt word_mapper.py
 python3 word_mapper.py <words.txt | sort | python3 reducer.py
+./run.sh words 2>words-result.log | tee words-result.txt
+grep -E 'completed successfully|Map input records|Map output records|Reduce output records' words-result.log
 ```
 
-**Что показать.** В [тексте](words.txt) есть `Hadoop,`, `HADOOP!`, `hadoop?` и `Hadoop.`. Все четыре варианта попадают в одну строку результата.
+Результаты совпадают. Счётчики — `3`, `12` и `5`. Команда `./run.sh words` запускает Hadoop Streaming и создаёт новую папку в HDFS.
 
-**Что сказать.** «Сначала проверил обработку локально. В [word_mapper.py](word_mapper.py) я привожу текст к одному регистру через `casefold()`. Регулярное выражение выделяет последовательности букв и цифр. Для каждого слова программа выводит слово и единицу через табуляцию. Локально одинаковые слова ставит рядом команда `sort`. В кластере эту работу выполняет Hadoop».
+</details>
 
-Теперь запустить ту же обработку **через Hadoop**. Дождаться результата перед вводом `grep`.
+**Что сказать.** «Mapper приводит слова к одному регистру и убирает пунктуацию. Reducer складывает единицы для каждого слова».
+
+### 2. ★ Как чек превращается в пары
+
+**Что показать.** Из первых двух покупок получаются восемь пар «товар, единица».
+
+**Firefox.** В [исходных данных](http://localhost:9870/explorer.html#/data) нажать **Retail_Transactions_Dataset.csv → Head the file (first 32K)**. Найти поле **Product**. В папке работы открыть **mapper-result.txt** (1). `Ice Cream` остался одним товаром.
+
+![Вывод Mapper и итоговый файл с пятью лидерами](web-files.png)
+
+<details>
+<summary>Терминал · разобрать два чека и сложить одинаковые ключи</summary>
 
 ```bash
-./run.sh words 2>words.log
-grep -E 'map 100% reduce 100%|completed| records=' words.log
-```
-
-```text
-4   hadoop
-2   hdfs
-2   mapreduce
-2   данные
-2   и
-```
-
-**Что показать.** Результат совпал с локальным. В журнале видны `completed successfully`, `Map input records=3`, `Map output records=12` и `Reduce output records=5`. Это три строки текста, двенадцать вхождений и пять разных слов.
-
-### 2. Объяснить, как обрабатывается чек
-
-```bash
+cd ~/Developer/practice-2
 csv=../practice-1/Retail_Transactions_Dataset.csv
 head -n 3 "$csv"
 cat product_mapper.py
-head -n 3 "$csv" | python3 product_mapper.py
-```
-
-**Что показать.** Заголовок пропущен. Из двух чеков получилось восемь пар. Название `Ice Cream` осталось одним ключом.
-
-**Что сказать.** «В [product_mapper.py](product_mapper.py) я читаю CSV через `csv.reader`, потому что внутри четвёртого поля есть запятые. В `row[3]` лежит список товаров в виде строки. Функция `ast.literal_eval` превращает его в список Python. Каждый элемент даёт одну пару с единицей. Если товар в чеке встречается дважды, он учитывается дважды. Поле `Total_Items` не показывает количество каждого конкретного товара».
-
-```bash
+head -n 3 "$csv" | python3 product_mapper.py | tee mapper-result.txt
 cat reducer.py
-printf "Ice Cream\t1\nIce Cream\t1\nJam\t1\n" | python3 reducer.py
+printf 'Ice Cream\t1\nIce Cream\t1\nJam\t1\n' | python3 reducer.py
 ```
 
-**Что сказать.** «Обе задачи используют один [reducer.py](reducer.py). Он хранит текущий ключ и сумму. При смене ключа выводит результат предыдущей группы. После цикла отдельно выводит последнюю группу. Здесь получается 2 для Ice Cream и 1 для Jam».
+Mapper пропускает заголовок. В отдельном примере Reducer выдаёт `2 Ice Cream` и `1 Jam`.
 
-### 3. Запустить задание со звёздочкой на полном CSV
+</details>
 
-Заранее открыть `http://localhost:8088/cluster/apps` в Firefox. Пока выполняется `./run.sh products`, обновить страницу и открыть ссылку `ApplicationMaster` в столбце `Tracking UI` у задания со статусом `RUNNING`. На странице `Active Jobs` виден ход выполнения трёх задач map и одной reduce.
+**Что сказать.** «`csv.reader` сохраняет поле с запятыми целиком. Из списка в `row[3]` я выдаю по одной паре на каждое вхождение товара».
+
+### 3. ★ Выполнение MapReduce в YARN
+
+**Что показать.** Задание обработало весь CSV и успешно завершилось.
+
+**Firefox.** В [Applications](http://localhost:8088/cluster/apps) прокрутить таблицу вправо, в **Search** ввести `streamjob`. Вернуться к левому краю. Нажать **ID** нужной строки. Имя `streamjob…jar` можно сверить с `products-result.txt`.
+
+![Ссылка на запуск в левом столбце и статусы завершения](web-yarn.png)
+
+В **Application Overview** показать тип **MAPREDUCE**, состояние **FINISHED** и итог **SUCCEEDED**. После перезапуска YARN история может быть пустой. Тогда запустить задачу командой ниже.
+
+<details>
+<summary>Firefox · показать ход работы, пока задача выполняется</summary>
+
+Пока в строке **RUNNING**, обновить страницу. Справа в **Tracking UI** нажать **ApplicationMaster**.
+
+![Поле Search и ссылка ApplicationMaster у выполняемой задачи](web-live.png)
+
+Если ссылка не открылась, заменить в адресе только `DDPT-2026:8088` на `localhost:8088`, сохранив `/proxy/application_…/`. В **Active Jobs** показать **Maps Total = 3** и **Reduces Total = 1**. После завершения перейти к **ID**.
+
+![Активное задание с тремя задачами Map и одной Reduce](web-active.png)
+
+</details>
+
+В папке работы открыть **counters.txt**. Миллион чеков и заголовок дали **3 000 343** пары и **81** вид товара.
+
+![Счётчики исходных строк, пар и результатов Reduce](web-count.png)
+
+<details>
+<summary>Терминал · повторить расчёт на полном CSV и обновить счётчики</summary>
 
 ```bash
+cd ~/Developer/practice-2
 cat run.sh
-./run.sh products 2>products.log
-grep -E 'map 100% reduce 100%|completed| records=' products.log
+./run.sh products 2>products-result.log | tee products-result.txt
+grep -E 'Launched (map|reduce)|Map input records|Map output records|Reduce output records|Reduce input records|completed successfully' products-result.log | tee counters.txt
+yarn application -list -appStates FINISHED 2>/dev/null | grep streamjob
 ```
 
-**Что сказать.** «[run.sh](run.sh) вызывает `mapred streaming`. Параметр `-files` передаёт скрипты исполнителям. В `-input` указан CSV в HDFS, в `-output` — новый каталог результата. Параметры `-mapper` и `-reducer` задают команды Python. Каждый запуск получает отдельную папку в HDFS под `/practice-2`».
+Дождаться `completed successfully`. Каждый запуск получает новую папку. В `run.sh` команда `mapred streaming` передаёт исполнителям `product_mapper.py` и `reducer.py` через `-files`. При ошибке посмотреть `tail -n 20 products-result.log`.
 
-**Что показать.** В журнале должна быть строка `completed successfully`. По счётчикам объяснить, что произошло с данными.
+</details>
 
-| Счётчик | Значение | Что означает |
-|---|---:|---|
-| `Map input records` | 1 000 001 | Миллион чеков и заголовок |
-| `Map output records` | 3 000 343 | По одной паре на каждое вхождение товара |
-| `Reduce input records` | 3 000 343 | Все эти пары поступили на суммирование |
-| `Reduce output records` | 81 | По одной строке на каждый вид товара |
+**Что сказать.** «Три задачи Map прочитали части файла. Hadoop сгруппировал пары по товарам, одна задача Reduce посчитала суммы».
 
-### 4. Показать результат в HDFS и получить ТОП-5 вручную
+### 4. ★ Результат в HDFS и пять лидеров
 
-Выполнить блок целиком. Первая строка берёт из журнала путь к результату последнего запуска.
+**Что показать.** В HDFS хранится 81 строка с частотами товаров. Пять лидеров получены отдельной сортировкой.
+
+**Firefox.** В [HDFS](http://localhost:9870/explorer.html#/practice-2) открыть **products-… → result**. Показать `_SUCCESS`. Нажать **part-00000 → Head the file (first 32K)**. В окне виден весь небольшой файл.
+
+![Маркер успешного выполнения и файл с частотами](web-success.png)
+
+В папке работы открыть **products-result.txt** (2 на снимке в шаге 2). Показать последние пять строк.
+
+![Пять самых частых товаров после сортировки](web-top.png)
+
+<details>
+<summary>Терминал · получить топ-5 из результата последнего запуска</summary>
 
 ```bash
-out=$(awk '/Output directory:/ {print $NF}' products.log)
+cd ~/Developer/practice-2
+out=$(awk '/^Output:/ {print $2}' products-result.txt)
 hdfs dfs -ls -C "$out"
-grep -E "Launched|Reduce input groups" products.log
 hdfs dfs -cat "$out/part-*" | wc -l
-hdfs dfs -cat "$out/part-*" | sort -k1,1nr | head -n 5
+hdfs dfs -cat "$out/part-*" | LC_ALL=C sort -k1,1nr | head -n 5
 ```
 
-```text
-73324   'Toothpaste'
-37094   'Ice Cream'
-37076   'Soap'
-36956   'Jam'
-36928   'Orange'
-```
+Ожидаются `81` строка и пять лидеров. Toothpaste — 73 324, Ice Cream — 37 094, Soap — 37 076, Jam — 36 956, Orange — 36 928.
 
-**Что показать.** В HDFS есть маркер `_SUCCESS` и файл `part-00000` с 81 строкой. На полном CSV запустились три задачи map и одна reduce.
+</details>
 
-**Что сказать.** «MapReduce посчитал все товары. Первое поле каждой строки содержит число покупок. Команда `sort -k1,1nr` сортирует по первому полю как по числу в порядке убывания. Команда `head -n 5` оставляет пять лидеров. На первом месте Toothpaste с 73 324 вхождениями».
-
-В YARN вернуться на `http://localhost:8088/cluster/apps`, обновить страницу и нажать на идентификатор приложения. В HDFS открыть `http://localhost:9870/explorer.html#/practice-2` и перейти в папку `products-…/result` из строки `Output` текущего запуска. Показать `_SUCCESS` и `part-00000`.
-
-Для проверки в терминале вывести завершённые задания.
-
-```bash
-yarn application -list -appStates FINISHED 2>/dev/null |
-  awk '/streamjob/ {print $1, $3, $6, $7}' | sort
-```
-
-У успешных запусков видны `FINISHED` и `SUCCEEDED`. На странице 4 в терминале три запуска, поскольку расчёт товаров повторил для проверки. Для страниц 5–6 после перезапуска YARN запустил оба приложения ещё раз. Поэтому в браузере два завершённых приложения с новыми номерами.
-
-Если вместо результата вернулось приглашение терминала, проверить последние сообщения. Перенаправление `2>` сохраняет сообщения Hadoop и ошибки в журнал соответствующего запуска.
-
-```bash
-tail -n 20 words.log
-tail -n 20 products.log
-```
+**Что сказать.** «Сортирую строки по убыванию числа в первом поле. Чаще всего встречалась Toothpaste — 73 324 раза».
 
 ## Контрольные вопросы
 
