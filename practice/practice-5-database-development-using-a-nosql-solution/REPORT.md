@@ -31,24 +31,36 @@
 
 ### Перед защитой
 
-В VirtualBox открыть машину `DDPT-2026`. Команды выполнять в терминале Ubuntu (`Ctrl+Alt+T`). Браузер открывать там же. Подключаться с Mac по SSH для показа не требуется. Копия инструкции в Ubuntu лежит в `~/Developer/practice-5/DDPT-5.txt`.
+**Быстрый старт.** В Firefox внутри Ubuntu открыть `file:///home/mikhail/Developer/practice-5/REPORT.html`. На этой странице есть ссылки на все пять работ.
+
+Открыть [HBase Master](http://localhost:16010/), [Spark Master](http://localhost:8080/) и [HDFS](http://localhost:9870/explorer.html#/practice-5/under-10). В отдельную вкладку через `Ctrl+L` вставить `file:///home/mikhail/Developer/practice-5/`.
+
+Это **папка работы**. В ней сохранён вывод команд и программы. Для показа открыть **writers-result.txt** (1), **row-result.txt** (2), **retail-result.txt** (3). Назад — `Alt+←`.
+
+![Вывод команд Writers, одна строка Retail и четыре результата Spark](web-files.png)
+
+<details>
+<summary>Терминал · проверить службы и запустить недостающие</summary>
+
+Открыть `Ctrl+Alt+T`. Все команды выполнять в одном терминале.
 
 ```bash
-cd ~/Developer/practice-5 && ls writers.hbase schema.hbase load.py retail.py run.sh
+cd ~/Developer/practice-5
 jps
 ```
 
-Если все процессы из списка запущены, сразу переходить к пункту 1.
+| Служба | Процессы |
+|---|---|
+| HDFS и YARN | `NameNode`, `DataNode`, `SecondaryNameNode`, `ResourceManager`, `NodeManager` |
+| HBase и ZooKeeper | `HMaster`, `HRegionServer`, `HQuorumPeer` |
+| Доступ Python к HBase | `ThriftServer` |
+| Spark Standalone | `Master`, `Worker` |
 
-- HDFS — `NameNode`, `DataNode`, `SecondaryNameNode`.
-- HBase и ZooKeeper — `HMaster`, `HRegionServer`, `HQuorumPeer`.
-- Шлюз для HappyBase — `ThriftServer`.
-- Spark Standalone — `Master`, `Worker`.
-
-После перезагрузки запустить недостающие службы в таком порядке. Если HDFS ещё в безопасном режиме, вторая команда дождётся его окончания.
+Если всё работает, перейти к шагу 1. После перезагрузки запускать только отсутствующие службы по порядку.
 
 ```bash
 start-dfs.sh
+start-yarn.sh
 hdfs dfsadmin -safemode wait
 start-hbase.sh
 hbase-daemon.sh start thrift -b 127.0.0.1
@@ -57,101 +69,247 @@ start-worker.sh spark://localhost:7077
 jps
 ```
 
-### 1. Показать HBase
+Если Spark не может подключиться к порту 9090, проверить `ThriftServer` и `tail -n 20 retail.log`.
+
+</details>
+
+### 1. Проверить HBase
+
+**Что показать.** Один действующий RegionServer и пользовательская таблица `Retail`.
+
+**Firefox.** Открыть [HBase Master](http://localhost:16010/). В **Region Servers → Base Stats** показать состояние **Normal**. Прокрутить до **Tables → User Tables** и найти **Retail**.
+
+![Активный RegionServer в состоянии Normal](web-server.png)
+
+<details>
+<summary>Терминал · версия, каталог HBase и таблицы</summary>
 
 ```bash
 hbase version | head -n 1
-hdfs dfs -ls /data/Retail_Transactions_Dataset.csv
+hdfs dfs -ls /hbase
 printf "%s\n" "status 'simple'" "list" | hbase shell -n
 ```
 
-**Что показать.** В терминале видны версия `2.6.0-hadoop3`, один активный RegionServer и таблица `Retail`. Открыть в Firefox [HBase Master](http://localhost:16010/). В разделе **Region Servers** проверить состояние `Normal`, в **Tables** открыть `Retail`.
+Ожидаются `2.6.0-hadoop3`, каталог HBase в HDFS, один работающий сервер и `Retail`.
 
-**Что сказать.** «Все службы работают в одной виртуальной машине отдельными процессами. Файлы HBase хранятся в HDFS в каталоге `/hbase`. ZooKeeper координирует работу служб. Через Thrift на порту 9090 программа на Python обращается к HBase».
+</details>
 
-### 2. Выполнить задание с Writers
+**Что сказать.** «HMaster управляет регионами. RegionServer обслуживает чтение и запись. Файлы HBase хранятся в HDFS».
+
+### 2. Создать Writers и показать три семейства
+
+**Что показать.** У `Writers` три семейства столбцов — `author`, `books` и `children`.
+
+**Firefox.** В папке работы открыть **writers-result.txt**. В начале видны **create**, **list**, **describe**, затем восемь команд **put**. После полного прохождения задания таблица удалена, поэтому обычно её уже нет на главной странице HBase.
+
+![Создание Writers, список таблиц и описание семейств](web-create.png)
+
+<details>
+<summary>Firefox · открыть живую таблицу между созданием и удалением</summary>
+
+Выполнить блок создания ниже. Обновить [HBase Master](http://localhost:16010/) и нажать **Tables → User Tables → Writers** (1). **Retail** (2) понадобится в шаге 5.
+
+![Обе таблицы видны, пока Writers существует](web-tables.png)
+
+На странице [Writers](http://localhost:16010/table.jsp?name=Writers) прокрутить до **Table Schema** и показать три названия в первой строке.
+
+![В схеме Writers видны author, books и children](web-writers.png)
+
+</details>
+
+<details>
+<summary>Терминал · создать и заполнить Writers, оставив её для показа</summary>
 
 ```bash
-hbase shell -n < writers.hbase | tee writers.log
-less writers.log
+cd ~/Developer/practice-5
+cat writers.hbase
+echo "exists 'Writers'" | hbase shell -n
 ```
 
-Команды выполнятся по порядку. В `less` листать пробелом, вернуться в начало клавишей `g`, выйти клавишей `q`. Для поиска ввести `/scan` и нажать Enter. Клавиша `n` переходит к следующей выборке.
-
-**Что показать.**
-
-1. `create` создаёт семейства `author`, `books`, `children`. Восемь команд `put` заполняют три строки.
-2. `scan 'Writers'` выводит всех трёх писателей. Только у Некрасова есть ячейка `children:num` со значением `0`.
-3. `get 'Writers', '1'` возвращает имя Пушкина, возраст `221` и книгу. При выборе только `books:book` остаётся `Fairy tales`.
-4. Первый фильтр по имени `Pushkin A.S.` и второй по возрасту от 50 лет возвращают по одной строке с ключом `1`.
-5. `disable` отключает таблицу, `drop` удаляет её. В конце `exists 'Writers'` возвращает `false`. Теперь показ можно повторить с начала.
-
-**Почему в фильтре стоит 050.** Возраст записан строкой. Фильтр сравнивает байты слева направо. При одинаковой длине из трёх цифр порядок совпадает с числовым. Строка `221` больше `050`, но меньше `50`. Первый параметр `true` исключает строки без возраста, второй ограничивает проверку последней версией значения.
-
-Если преподаватель попросит вводить команды вручную, запустить `hbase shell` и по одной вставлять строки из `writers.hbase`. Перед удалением можно показать любой запрос ещё раз. Для выхода из оболочки ввести `exit`.
-
-### 3. Показать структуру Retail и данные
+Только при `false` создать таблицу. Если она уже существует, проверить её содержимое и пропустить создание.
 
 ```bash
+{
+  head -n 1 writers.hbase
+  echo list
+  echo "describe 'Writers'"
+  sed '1d;/^scan /,$d' writers.hbase
+} | hbase shell -n
+```
+
+Появятся `Created table Writers`, описание схемы и восемь записанных ячеек. Для живого показа продолжать по шагам 3 и 4.
+
+</details>
+
+**Что сказать.** «Ключ строки — номер писателя. У разных писателей могут быть заполнены разные столбцы».
+
+### 3. Прочитать строки и применить два фильтра
+
+**Что показать.** В Firefox открыть **writers-result.txt**. Через `Ctrl+F` найти `scan 'Writers'`. Далее листать вниз.
+
+| Команда | Что видно в Firefox |
+|---|---|
+| `scan` | Три строки. Только у Некрасова заполнено `children:num = 0`. |
+| `get` по ключу `1` | Pushkin A.S., возраст 221, книга Fairy tales. |
+| `get` по ключу `1` с `books:book` | Только Fairy tales. |
+| Фильтр `author:name` | Одна строка с именем Pushkin A.S. |
+| Фильтр `author:age >= 50` | Только ключ `1`. У двух других возраст отсутствует. |
+
+![Просмотр таблицы, одной строки и одной ячейки](web-get.png)
+
+<details>
+<summary>Терминал · выполнить выборки на таблице из шага 2</summary>
+
+```bash
+cd ~/Developer/practice-5
+grep -E '^(scan|get) ' writers.hbase | hbase shell -n
+```
+
+Сначала видны `3 row(s)`. Каждая из следующих четырёх выборок даёт `1 row(s)`. Для ввода вручную запустить `hbase shell` и вставлять строки `scan` и `get` из [writers.hbase](writers.hbase). Для выхода ввести `exit`.
+
+</details>
+
+**Что сказать.** «Возраст хранится строкой. Чтобы сравнить его с трёхзначным `221`, порог записал как `050`. Строки без возраста исключил».
+
+### 4. Удалить Writers и подтвердить результат
+
+**Что показать.** Обе отфильтрованные выборки вернули Пушкина. После `disable` и `drop` проверка `exists` вернула `false`.
+
+**Firefox.** В **writers-result.txt** нажать `Ctrl+End`. Показать фильтры и строку **Table Writers does not exist**. В [HBase Master](http://localhost:16010/) обновить **Tables → User Tables**. После удаления осталась **Retail**.
+
+![Два фильтра, отключение, удаление и итоговая проверка](web-filter.png)
+
+<details>
+<summary>Терминал · завершить показ только для учебной Writers, созданной в шаге 2</summary>
+
+Если таблица уже удалена, достаточно последней команды. Для завершения живого показа выполнить весь блок.
+
+```bash
+cd ~/Developer/practice-5
+sed -n '/^disable /,$p' writers.hbase | hbase shell -n
+printf "%s\n" "exists 'Writers'" "list" | hbase shell -n
+```
+
+Ожидаются `false` и `Retail`. Если нужен весь цикл без остановки на схеме, при отсутствии `Writers` можно вместо шагов 2–4 запустить `hbase shell -n < writers.hbase | tee writers.log`. Скрипт сам удалит созданную им таблицу.
+
+</details>
+
+**Что сказать.** «Сначала отключил учебную таблицу, потом удалил и проверил, что её больше нет».
+
+### 5. ★ Структура Retail и пример покупки
+
+**Что показать.** Ключ — `Transaction_ID`, семейство — `tx`, регионов — четыре.
+
+**Firefox.** На [главной HBase](http://localhost:16010/) выбрать **Tables → User Tables → Retail**. В [Table Schema](http://localhost:16010/table.jsp?name=Retail) показать **tx** и **VERSIONS = 1**.
+
+![Семейство tx и число версий в схеме Retail](web-retail.png)
+
+Прокрутить ниже **Table Regions** до **Regions by Region Server**. В столбце **Region Count** видно **4**.
+
+![Регионов четыре, обслуживает их один сервер](web-regions.png)
+
+В папке работы открыть **row-result.txt**. Нажать `Ctrl+F` и найти `Stacey Price`. У чека `1000000000` сумма `71.65` и способ оплаты `Mobile Payment`.
+
+<details>
+<summary>Терминал · посмотреть схему, регионы и одну строку</summary>
+
+```bash
+cd ~/Developer/practice-5
 cat schema.hbase
-printf "%s\n" "describe 'Retail'" "get 'Retail', '1000000000'" | hbase shell -n
+echo "list_regions 'Retail'" | hbase shell -n
+printf "%s\n" "describe 'Retail'" "get 'Retail', '1000000000'" | hbase shell -n | tee row-result.txt
 ```
 
-**Что показать.** В строке `1000000000` покупатель Stacey Price, стоимость 71,65 у.е., способ оплаты Mobile Payment. На [странице Retail](http://localhost:16010/table.jsp?name=Retail) видны семейство `tx` и четыре региона.
+Ожидаются четыре диапазона ключей и 12 столбцов семейства `tx` в первой транзакции.
 
-**Что сказать.** «Один чек занимает одну строку. Ключ — десятизначный `Transaction_ID`. Остальные 12 полей записаны в семейство `tx` в UTF-8. Например, `tx:Customer_Name` хранит имя, `tx:Product` — список товаров, `tx:Total_Cost` — сумму. В каждой ячейке храню одну версию. Разделил диапазон ключей на четыре региона по 250 тысяч строк. Spark читает их параллельно».
+</details>
 
-Таблица уже загружена. Если попросят показать импорт, выполнить следующие команды. В обычном показе можно сразу перейти к пункту 4.
+<details>
+<summary>Терминал · только если попросят показать повторную загрузку</summary>
+
+Таблица уже заполнена. Повторный запуск перезапишет значения по тем же ключам.
 
 ```bash
+cd ~/Developer/practice-5
+hdfs dfs -ls /data/Retail_Transactions_Dataset.csv
 hbase shell -n < schema.hbase
 bash run.sh load.py 2>load.log | tee load.out
 echo "count 'Retail', INTERVAL => 250000, CACHE => 1000" | hbase shell -n
 ```
 
-Скрипт создаёт `Retail`, только если её ещё нет. В `load.py` Spark читает CSV из HDFS, а каждая задача отправляет записи в HBase пакетами по 500 строк. При повторном импорте одного и того же файла ключи совпадают. В конце `count` показывает **1 000 000** строк.
+Spark читает исходный CSV и через HappyBase отправляет пакеты по 500 строк. Итог — `1000000` строк.
 
-### 4. Выполнить четыре запроса со звёздочкой
+</details>
+
+**Что сказать.** «Каждая покупка занимает одну строку. Четыре диапазона ключей позволяют Spark читать таблицу параллельно».
+
+### 6. ★ Четыре запроса Spark
+
+**Что показать.** В папке работы открыть **retail-result.txt**. Показать четыре пронумерованных результата сверху вниз.
+
+| Запрос | Результат |
+|---|---|
+| 1. Сумма меньше 10 | 52 874 чека. Первая покупка — Victoria Garrett, 5,28. |
+| 2. Оплата кредитной картой | 13 123 764,94. |
+| 3. Топ-5 покупателей | Лидер — Michael Smith, 454 транзакции. |
+| 4. Топ-5 товаров | Лидер — Toothpaste, 73 324 вхождения. |
+
+![Полный вывод Spark с двумя рейтингами и суммой покупок](web-queries.png)
+
+<details>
+<summary>Терминал · вывести готовый результат или повторить расчёт</summary>
 
 ```bash
-bash run.sh retail.py 2>retail.log | tee retail.out
+cd ~/Developer/practice-5
+cat retail-result.txt
 ```
 
-Для повторного просмотра без вычислений выполнить `less retail.out`. Для выхода нажать `q`.
-
-**Как программа получает данные.** В `retail.py` функция `read_retail` запрашивает границы регионов у HBase. Для каждого диапазона `read_region` открывает соединение HappyBase с Thrift и читает строки через `scan`. Метод `createDataFrame` создаёт таблицу Spark. Стоимость привожу к `DECIMAL(12,2)`, чтобы считать деньги с точностью до сотых. Сохраняю DataFrame в кэше на время выполнения запросов.
-
-**Первый запрос.** Условие `Total_Cost < 10` даёт **52 874 транзакции**. Чек ровно на 10 у.е. в выборку не попадает. В терминале видны первые пять покупок по возрастанию ключа. Первая — Victoria Garrett, 5,28 у.е. В HDFS записаны все 13 полей каждой подходящей транзакции.
+Для нового запуска выполнить следующий блок. Программа обновит выгрузку `/practice-5/under-10`. Затем нажать `Ctrl+R` в Firefox.
 
 ```bash
+bash run.sh retail.py 2>retail.log | tee retail-result.txt
+```
+
+`run.sh` вызывает `spark-submit` с Python из `.venv`. В начале вывода ожидается `1000000` транзакций. Далее идут четыре результата из таблицы.
+
+</details>
+
+**Что сказать.** «Покупателей группирую по имени. Для подсчёта товаров `explode` превращает список из каждого чека в отдельные строки».
+
+### 7. ★ Подтвердить выполнение и показать выгрузку
+
+**Что показать.** Задание успешно завершилось. Все 52 874 подходящих чека записаны в HDFS.
+
+**Firefox.** Открыть [Spark Master](http://localhost:8080/). В **Completed Applications** найти **Retail - HBase queries** со статусом **FINISHED**. Если Master перезапускали, повторить запуск из шага 6.
+
+![Задание Retail в списке завершённых приложений](web-spark.png)
+
+В [каталоге under-10](http://localhost:9870/explorer.html#/practice-5/under-10) показать `_SUCCESS`. Нажать **part-…csv → Head the file (first 32K)**. В файле сохранены все 13 полей. Имя CSV меняется после каждого запуска.
+
+![Маркер успешной записи и файл с полной выборкой](web-hdfs.png)
+
+<details>
+<summary>Терминал · проверить Spark и посчитать строки в HDFS</summary>
+
+```bash
+python3 - <<'PY'
+import json
+from urllib.request import urlopen
+s = json.load(urlopen('http://localhost:8080/json/'))
+for app in s['completedapps']:
+    if app['name'] == 'Retail - HBase queries':
+        print(app['name'], app['state'])
+PY
 hdfs dfs -ls -C /practice-5/under-10
 hdfs dfs -cat '/practice-5/under-10/part-*.csv' | tail -n +2 | wc -l
 hdfs dfs -cat '/practice-5/under-10/part-*.csv' | sed -n '1,4p'
 ```
 
-Файл `_SUCCESS` означает, что Spark завершил запись. Вторая команда пропускает заголовок и считает строки. При повторном запуске программа заменяет содержимое каталога `/practice-5/under-10`.
+Ожидаются `FINISHED`, два файла и `52874` строки без заголовка.
 
-**Второй запрос.** Выбираю только `Payment_Method = 'Credit Card'` и суммирую `Total_Cost`. Получилось **13 123 764,94 у.е.** Дебетовые карты в эту сумму не входят.
+</details>
 
-**Третий и четвёртый запросы.** Слева показаны лидеры по числу транзакций, справа — по числу вхождений товара в чеки.
-
-| Место | Покупатель | Транзакций | Товар | Вхождений |
-|---:|---|---:|---|---:|
-| 1 | Michael Smith | 454 | Toothpaste | 73 324 |
-| 2 | Michael Johnson | 341 | Ice Cream | 37 094 |
-| 3 | James Smith | 337 | Soap | 37 076 |
-| 4 | David Smith | 309 | Jam | 36 956 |
-| 5 | Michael Williams | 304 | Orange | 36 928 |
-
-**Что сказать.** «В файле нет идентификатора покупателя, поэтому группирую строки по `Customer_Name`. Полные тёзки попадают в одну группу. Для товаров превращаю `Product` в массив, затем `explode` создаёт строку для каждого элемента. Если товар встречается в чеке дважды, он учитывается дважды. Поле `Total_Items` относится ко всему чеку. По нему нельзя узнать количество конкретного товара».
-
-В обоих рейтингах сортирую по убыванию количества, при равенстве — по алфавиту. Результаты для покупателей и сумм совпали с расчётами Hive в работе № 3, а рейтинг товаров — с результатом MapReduce в работе № 2.
-
-### 5. Показать результат в браузере
-
-В Firefox внутри Ubuntu открыть [Spark Master](http://localhost:8080/). В **Completed Applications** найти `Retail - HBase queries` со статусом `FINISHED`. Если загрузку запускали после последнего старта Spark, там же будет `Retail - HDFS to HBase`. В [проводнике HDFS](http://localhost:9870/explorer.html#/practice-5/under-10) показать CSV и `_SUCCESS`.
-
-Если программа не вывела результат, проверить `jps` и посмотреть последние сообщения в `retail.log`. При ошибке подключения к порту 9090 проверить `ThriftServer`. Python-окружение уже находится в `.venv`. Скрипт `run.sh` сам указывает Spark путь к его интерпретатору.
+**Что сказать.** «В окне программы показаны первые пять чеков. В HDFS записана вся выборка».
 
 ## Контрольные вопросы
 
